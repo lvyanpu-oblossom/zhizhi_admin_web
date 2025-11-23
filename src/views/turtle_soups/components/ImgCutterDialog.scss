@@ -1,0 +1,27 @@
+.img-cutter-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 720px;
+  overflow: auto;
+
+  :deep(.vue-img-cutter) {
+    width: 100%;
+    max-width: 400px;
+  }
+
+  :deep(.cut) {
+    width: 100% !important;
+    height: 720px !important;
+  }
+
+  :deep(.vue-img-cutter .dialog-footer) {
+    display: none;
+  }
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}

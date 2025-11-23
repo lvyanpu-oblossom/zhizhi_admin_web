@@ -1,0 +1,500 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebRTC webcam</title>
+    <!-- <script type="module" src="src/client.js"></script> -->
+    <!-- <script type="text/javascript" src="src/client.js"></script> -->
+    <style>
+      button {
+        padding: 8px 16px;
+      }
+
+      video {
+        width: 100%;
+      }
+
+      .option {
+        margin-bottom: 8px;
+      }
+
+      #media {
+        max-width: 1280px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="option" style="height: 0; opacity: 0">
+      <input id="use-stun" type="checkbox" checked />
+      <label for="use-stun">Use STUN server</label>
+      <p>数字人: <span id="digital-human-ip">0</span></p>
+      <p>ASR: <span id="asr-ip">0</span></p>
+    </div>
+    <button id="start" onclick="start()">初始化</button>
+    <button id="stop" style="display: none" onclick="stop()">停止</button>
+
+    <div style="margin-top: 10px; margin-bottom: 10px">
+      <div id="connect-url"></div>
+    </div>
+
+    <input type="hidden" id="sessionid" value="0" />
+    <input type="hidden" id="digital-human-ip-port" value="0" />
+    <input type="hidden" id="replica-ip" value="0" />
+    <input type="hidden" id="replica-port" value="0" />
+    <form class="form-inline" id="echo-form">
+      <div class="form-group">
+        <p>输入内容</p>
+
+        <textarea
+          cols="2"
+          rows="3"
+          style="width: 100%; max-width: 600px; height: 50px"
+          class="form-control"
+          id="message"
+        >
+我最近心情有点低落，你可不可以安慰一下我？其实，也不是什么大事，但是就是很委屈</textarea
+        >
+      </div>
+      <button type="submit" class="btn btn-default">发送</button>
+    </form>
+
+    <div id="media">
+      <h2>Media</h2>
+      <div id="bandwidth-display">
+        <p>视频带宽: <span id="video-bw">0</span> kbps</p>
+        <p>音频带宽: <span id="audio-bw">0</span> kbps</p>
+        <div id="ip-display"></div>
+      </div>
+      <audio id="audio" autoplay="true"></audio>
+      <video
+        id="video"
+        style="width: 100%; max-width: 600px"
+        autoplay="true"
+        playsinline="true"
+      ></video>
+    </div>
+
+    <!-- <script type="text/javascript" src="http://cdn.sockjs.org/sockjs-0.3.4.js"></script> -->
+    <script
+      type="text/javascript"
+      src="https://code.jquery.com/jquery-2.1.1.min.js"
+    ></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  </body>
+  <script type="text/javascript" charset="utf-8">
+    const urlParams1 = new URLSearchParams(window.location.search);
+    const isTest = urlParams1.get("test") == "true";
+    const digitalModal = urlParams1.get("model") || "";
+
+    console.log(isTest, "isTest");
+
+    const uuid = generateUUID();
+    // axios.defaults.withCredentials = true;
+    // axios.defaults.headers["Content-Type"] = "application/json;charset=utf-8";
+    // axios.defaults.headers["Access-Control-Allow-Origin"] = "*";
+
+    const service = axios.create({
+      // axios中请求配置有baseURL选项，表示请求URL公共部分
+      baseURL: "",
+      // 超时
+      timeout: 60000 * 15
+    });
+
+    // request拦截器
+    service.interceptors.request.use(
+      config => {
+        const baseURL = isTest
+          ? "https://test-hostalloc-vqpmgqwxnj.cn-zhangjiakou.fcapp.run"
+          : "https://hostalloc-fokhaqybzw.cn-zhangjiakou.fcapp.run";
+
+        config.baseURL = baseURL;
+        console.log("request拦截器 - config", config);
+        return config;
+      },
+      error => {
+        Promise.reject(error);
+      }
+    );
+
+    // 响应拦截器
+    service.interceptors.response.use(
+      res => {
+        return Promise.resolve(res.data);
+      },
+      error => {
+        // console.log('err', error)
+        // message.error(codeToName(error));
+        // if (error?.response?.status === 401) {
+        // }
+
+        return Promise.reject(error);
+      }
+    );
+
+    async function initializeDigitalHuman(avatar_id, voice) {
+      console.log("== Initializing...");
+
+      // 使用示例
+
+      console.log("生成的UUID:", uuid); // 例如: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+
+      try {
+        let data = await service.post(
+          "/replica/init",
+          {
+            client_id: uuid,
+            avatar_id: avatar_id,
+            types: ["replica"], // 类型,可选replica, asr中的一个或两个
+            timbre: voice,
+            model: digitalModal
+          },
+          {
+            withCredentials: true // Send credentials for this request
+          }
+        );
+
+        console.log("Initialization successful:", data);
+        const replicaObj = data.replica;
+        const replicaHost = replicaObj.host;
+        const replicaPort = replicaObj.port;
+        let asrObj = {};
+        if (data.asr) {
+          asrObj = data.asr;
+        }
+        const asrHost = asrObj.host;
+        const asrPort = asrObj.port;
+
+        let hostsStr = `连接信息: replica ${replicaHost}:${replicaPort}, asr ${asrHost || "无"}:${asrPort || "无"}`;
+
+        console.log(hostsStr);
+
+        document.getElementById("connect-url").textContent = hostsStr;
+
+        document.getElementById("digital-human-ip").textContent =
+          `${replicaHost}:${replicaPort}`;
+        document.getElementById("asr-ip").textContent = `${asrHost}:${asrPort}`;
+        document.getElementById("digital-human-ip-port").value =
+          `${replicaHost}:${replicaPort}`;
+        document.getElementById("replica-ip").value = `${replicaHost}`;
+        document.getElementById("replica-port").value = `${replicaPort}`;
+      } catch (error) {
+        console.error("Initialization error:", error);
+        window.alert("初始化失败,请重试！");
+      }
+    }
+
+    $(document).ready(function () {
+      $("#echo-form").on("submit", function (e) {
+        e.preventDefault();
+        var message = $("#message").val();
+        console.log("Sending: " + message);
+        console.log("sessionid: ", document.getElementById("sessionid").value);
+        // fetch('http://222.81.167.145:6040/human', {
+        fetch(
+          `http://${document.getElementById("digital-human-ip-port").value}/human`,
+          {
+            body: JSON.stringify({
+              text: message,
+              type: "echo",
+              interrupt: true,
+              sessionid: parseInt(document.getElementById("sessionid").value)
+            }),
+            credentials: "omit",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            method: "POST"
+          }
+        );
+        //ws.send(message);
+        $("#message").val("");
+      });
+
+      $("#btn_start_record").click(function () {
+        // 开始录制
+        console.log("Starting recording...");
+        fetch("/record", {
+          body: JSON.stringify({
+            type: "start_record",
+            sessionid: parseInt(document.getElementById("sessionid").value)
+          }),
+          headers: {
+            "Content-Type": "application/json"
+          },
+          credentials: "omit", // 添加此行
+          method: "POST"
+        })
+          .then(function (response) {
+            if (response.ok) {
+              console.log("Recording started.");
+              $("#btn_start_record").prop("disabled", true);
+              $("#btn_stop_record").prop("disabled", false);
+              // $('#btn_download').prop('disabled', true);
+            } else {
+              console.error("Failed to start recording.");
+            }
+          })
+          .catch(function (error) {
+            console.error("Error:", error);
+          });
+      });
+
+      $("#btn_stop_record").click(function () {
+        // 结束录制
+        console.log("Stopping recording...");
+        fetch("/record", {
+          body: JSON.stringify({
+            type: "end_record",
+            sessionid: parseInt(document.getElementById("sessionid").value)
+          }),
+          headers: {
+            "Content-Type": "application/json"
+          },
+          credentials: "omit", // 添加此行
+          method: "POST"
+        })
+          .then(function (response) {
+            if (response.ok) {
+              console.log("Recording stopped.");
+              $("#btn_start_record").prop("disabled", false);
+              $("#btn_stop_record").prop("disabled", true);
+              // $('#btn_download').prop('disabled', false);
+            } else {
+              console.error("Failed to stop recording.");
+            }
+          })
+          .catch(function (error) {
+            console.error("Error:", error);
+          });
+      });
+    });
+
+    // 在<script>标签中添加UUID生成函数
+    function generateUUID() {
+      // 浏览器原生支持（Chrome 85+、Firefox 78+、Edge 85+）
+      if (window.crypto && window.crypto.randomUUID) {
+        return window.crypto.randomUUID();
+      }
+
+      //  fallback实现
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
+        /[xy]/g,
+        function (c) {
+          const r = (Math.random() * 16) | 0;
+          const v = c === "x" ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        }
+      );
+    }
+
+    var pc = null;
+
+    function negotiate() {
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.addTransceiver("audio", { direction: "recvonly" });
+      return pc
+        .createOffer()
+        .then(offer => {
+          return pc.setLocalDescription(offer);
+        })
+        .then(() => {
+          // wait for ICE gathering to complete
+          return new Promise(resolve => {
+            if (pc.iceGatheringState === "complete") {
+              resolve();
+            } else {
+              const checkState = () => {
+                if (pc.iceGatheringState === "complete") {
+                  pc.removeEventListener("icegatheringstatechange", checkState);
+                  resolve();
+                }
+              };
+              pc.addEventListener("icegatheringstatechange", checkState);
+            }
+          });
+        })
+        .then(() => {
+          var offer = pc.localDescription;
+          // return fetch('http://222.81.167.145:6036/offer', {
+          return fetch(
+            `http://${document.getElementById("digital-human-ip-port").value}/offer`,
+            {
+              body: JSON.stringify({
+                sdp: offer.sdp,
+                type: offer.type,
+                client_id: uuid
+              }),
+              headers: {
+                "Content-Type": "application/json"
+              },
+              method: "POST"
+            }
+          );
+        })
+        .then(response => {
+          return response.json();
+        })
+        .then(answer => {
+          document.getElementById("sessionid").value = answer.sessionid;
+          return pc.setRemoteDescription(answer);
+        })
+        .catch(e => {
+          alert(e);
+        });
+    }
+
+    let initing = false;
+
+    async function start() {
+      if (initing) return;
+      const urlParams = new URLSearchParams(window.location.search);
+      const id = urlParams.get("id");
+      const voice = urlParams.get("voice");
+      if (!id) {
+        return;
+      }
+      console.log("获取到的id参数值为:", id); // 输出: 123
+      try {
+        initing = true;
+        document.getElementById("start").textContent = "初始化中...";
+        await initializeDigitalHuman(id, voice);
+
+        var config = {
+          sdpSemantics: "unified-plan",
+          codecs: {
+            video: [
+              {
+                name: "H264",
+                clockRate: 90000,
+                parameters: { "profile-level-id": "42e01f" }
+              },
+              { name: "VP8" } // 备用选项
+            ]
+          }
+        };
+
+        if (true || document.getElementById("use-stun").checked) {
+          // config.iceServers = [{ urls: ['stun:stun.l.google.com:19302'] }];
+          // config.iceServers = [{ urls: ['stun:61.49.53.9:3478'] }];
+          let replica_ip = document.getElementById("replica-ip").value;
+          console.log("replica_ip", replica_ip);
+          config.iceServers = [
+            {
+              urls: `turn:${replica_ip}:3478`, // 协议需改为 turn
+              username: "hellohh", // TURN 认证用户名（如 hello）
+              credential: "hellohh" // TURN 认证密码（如 hello）
+            }
+          ];
+        }
+
+        pc = new RTCPeerConnection(config);
+
+        // connect audio / video
+        pc.addEventListener("track", evt => {
+          if (evt.track.kind == "video") {
+            document.getElementById("video").srcObject = evt.streams[0];
+          } else {
+            document.getElementById("audio").srcObject = evt.streams[0];
+          }
+        });
+        const bandwidthInterval = setInterval(() => {
+          monitorBandwidth().catch(console.error);
+        }, 1000); // 每秒更新一次
+
+        // 在停止时清除定时器
+        pc.addEventListener("iceconnectionstatechange", () => {
+          if (pc.iceConnectionState === "disconnected") {
+            clearInterval(bandwidthInterval);
+          }
+        });
+
+        document.getElementById("start").style.display = "none";
+      } catch (error) {
+        console.log("初始化失败", error);
+        window.alert("初始化失败,请重试！");
+        return;
+      } finally {
+        initing = false;
+        document.getElementById("start").textContent = "初始化";
+      }
+
+      negotiate();
+      document.getElementById("stop").style.display = "inline-block";
+    }
+
+    function stop() {
+      document.getElementById("stop").style.display = "none";
+      document.getElementById("start").style.display = "inline-block";
+
+      // close peer connection
+      setTimeout(() => {
+        pc.close();
+      }, 500);
+    }
+
+    window.onunload = function (event) {
+      // 在这里执行你想要的操作
+      setTimeout(() => {
+        pc.close();
+      }, 500);
+    };
+
+    window.onbeforeunload = function (e) {
+      setTimeout(() => {
+        pc.close();
+      }, 500);
+      e = e || window.event;
+      // 兼容IE8和Firefox 4之前的版本
+      if (e) {
+        e.returnValue = "关闭提示";
+      }
+      // Chrome, Safari, Firefox 4+, Opera 12+ , IE 9+
+      return "关闭提示";
+    };
+
+    let lastStats = {
+      video: { bytes: 0, timestamp: 0 },
+      audio: { bytes: 0, timestamp: 0 }
+    };
+
+    // 带宽监控函数
+    async function monitorBandwidth() {
+      if (!pc) return;
+
+      const stats = await pc.getStats();
+      stats.forEach(report => {
+        // 接收端视频流统计
+        if (report.type === "inbound-rtp" && report.kind === "video") {
+          calculateBw(report, "video");
+        }
+        // 接收端音频流统计
+        if (report.type === "inbound-rtp" && report.kind === "audio") {
+          calculateBw(report, "audio");
+        }
+      });
+    }
+
+    // 计算并更新带宽显示
+    function calculateBw(report, type) {
+      const currentBytes = report.bytesReceived;
+      const currentTime = report.timestamp;
+      if (lastStats[type].timestamp > 0) {
+        const deltaBytes = currentBytes - lastStats[type].bytes;
+        const deltaTime = (currentTime - lastStats[type].timestamp) / 1000; // 秒
+        if (deltaTime > 0) {
+          const bandwidth = (deltaBytes * 8) / deltaTime; // 转换为bps
+          const elementId = `${type}-bw`;
+          document.getElementById(elementId).textContent = (
+            bandwidth / 1024
+          ).toFixed(2);
+        }
+      }
+
+      // 更新存储值
+      lastStats[type].bytes = currentBytes;
+      lastStats[type].timestamp = currentTime;
+    }
+  </script>
+</html>
